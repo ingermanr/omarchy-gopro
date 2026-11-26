@@ -12,7 +12,7 @@ connected over USB in **GoPro Connect** mode and uses it as a webcam through
   streaming. Left click opens the panel, right click toggles the webcam.
 - **Panel**: connection state and free SD space, webcam on/off, lens
   (wide / narrow / superview / linear), resolution (1080p / 720p / 480p),
-  record, photo, and download of the newest SD card file to `~/Videos`.
+  record, photo, and download of the newest SD card file to your Videos folder.
 - Record and photo are disabled while streaming and while the camera runs on
   USB power only, because the camera refuses both without a battery.
 - **Stopping is scoped**: the helper only signals the `ffmpeg` it launched.
@@ -51,10 +51,16 @@ omarchy plugin validate ~/.config/omarchy/plugins/io.github.ingermanr.gopro
 The helper creates the loopback device by running
 `sudo modprobe v4l2loopback devices=1 video_nr=42 card_label="GoPro HERO12" exclusive_caps=1`
 when `/dev/video42` is missing. That is the only privileged command in the
-plugin, and it may prompt for your password the first time.
+plugin.
 
-To avoid the prompt during a stream, load the module once at boot instead. This
-is optional system setup, not something the plugin changes on its own:
+The bar widget has no terminal, so `sudo` cannot prompt there. From the panel
+the helper runs `sudo -n`: if your credentials are cached it works, and
+otherwise the panel shows the exact command to run once in a terminal. After
+that first load, or with the boot configuration below, no password is needed
+again.
+
+To avoid the prompt entirely, load the module once at boot instead. This is
+optional system setup, not something the plugin changes on its own:
 
 ```bash
 echo v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf
@@ -74,8 +80,8 @@ printf 'options v4l2loopback devices=1 video_nr=42 card_label="GoPro HERO12" exc
 omarchy plugin remove io.github.ingermanr.gopro
 ```
 
-Removal deletes the plugin folder. Files already downloaded to `~/Videos` and
-any module configuration you added under `/etc` are left untouched.
+Removal deletes the plugin folder. Files already downloaded to your Videos
+folder and any module configuration you added under `/etc` are left untouched.
 
 ## Known limitations
 

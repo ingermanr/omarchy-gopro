@@ -14,7 +14,6 @@ Panel {
 
   // Resolved relative to this file, so the plugin works wherever it is installed.
   readonly property string cli: String(Qt.resolvedUrl("bin/gopro-webcam")).replace(/^file:\/\//, "")
-  readonly property string downloadDir: Quickshell.env("HOME") + "/Videos"
 
   readonly property string glyphCamera: String.fromCodePoint(0xF0567)    // nf-md-video
   readonly property string glyphCameraOff: String.fromCodePoint(0xF0568) // nf-md-video_off
@@ -154,7 +153,7 @@ Panel {
 
   function downloadLatest() {
     if (webcamOn) return
-    run("download", ["download", "latest", root.downloadDir])
+    run("download", ["download", "latest"])
   }
 
   function finishAction(exitCode) {
@@ -398,7 +397,7 @@ Panel {
                 active: root.recording
                 enabled: !root.webcamOn && root.hasBattery
                 tooltipText: root.hasBattery
-                  ? "Grabar video (puede no estar soportado por el firmware de la cámara)"
+                  ? "Record video (may not be supported by this camera firmware)"
                   : "Insert a battery to record"
                 onClicked: root.toggleRecording()
               }
@@ -408,7 +407,7 @@ Panel {
                 text: "Photo"
                 enabled: !root.webcamOn && root.hasBattery
                 tooltipText: root.hasBattery
-                  ? "Tomar foto (puede no estar soportado por el firmware de la cámara)"
+                  ? "Take a photo (may not be supported by this camera firmware)"
                   : "Insert a battery to take photos"
                 onClicked: root.takePhoto()
               }
@@ -417,7 +416,7 @@ Panel {
                 iconText: String.fromCodePoint(0xF01DA) // nf-md-download
                 text: "Download"
                 enabled: !root.webcamOn
-                tooltipText: "Copy the newest photo/video from the SD card to ~/Videos"
+                tooltipText: "Copy the newest photo/video from the SD card to your Videos folder"
                 onClicked: root.downloadLatest()
               }
             }

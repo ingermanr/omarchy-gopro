@@ -1,0 +1,3 @@
+# Local agent tooling, never part of the plugin
+.atl/
+.claude/

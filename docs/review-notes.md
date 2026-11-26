@@ -92,6 +92,31 @@ question before the code counts as reviewed.
 - Every fix ships with the test that fails on the old code.
 - Review each destructive operation by asking, out loud, what it can destroy.
 
+## Marketplace baseline: the `/dev/null` false positive
+
+The submission scanner flagged `curl ... > /dev/null` as a download whose target is
+later executed. It extracts the redirect target (`/dev/null`), then treats any later
+segment containing `/dev/null` — that is, every `2>/dev/null` — as an execution sink.
+Nothing is executed: the camera replies are JSON parsed by a fixed Python script.
+
+The safe shape the scanner documents ("capture first, pass as an argument") is also the
+cleaner code, so both call sites changed: `api()` captures the body in a local variable
+instead of redirecting it, and `webcam_status()` relies on `curl -s` instead of
+`2>/dev/null`. Behaviour is unchanged — `api` still returns curl's exit status, so
+`if api ...` and `api ... || true` keep working.
+
+The remaining capabilities (`privilege` for `modprobe`, `service-management` for the
+WirePlumber restart) are real and documented in the README; they force
+`review-required`, which is expected.
+
+## The UDP buffer was 150x larger than intended
+
+`fifo_size` counts 188-byte packets, and the value was `50000000`. Multiplied out that
+overflows a 32-bit int, so ffmpeg allocated about 810 MB instead of the 9.4 GB the
+number suggests — confirmed by comparing `VmSize` with and without the option on a
+listening socket. The option is gone: the default (28672 packets, 5.4 MB) is enough,
+because the ring only absorbs jitter and adds no latency while ffmpeg keeps up.
+
 ## Running the test
 
 ```bash
