@@ -88,6 +88,11 @@ folder and any module configuration you added under `/etc` are left untouched.
 - **Record and photo fail on current HERO12 firmware.** The camera answers
   HTTP 500 on `shutter/start`; the helper reports it clearly instead of
   pretending the shot happened. This is a firmware bug, not a plugin bug.
+- **Resolution is reported from the device, not from the request.** HERO12
+  accepts `res=7` (720p) and keeps streaming 1080p, and rejects `res=4` (480p)
+  with HTTP 400. The panel shows what the loopback device really delivers, and
+  an ignored or rejected change leaves the previous stream running instead of
+  breaking it.
 - Changing the lens while streaming restarts the stream internally. Switching
   to *linear* pre-streams in *wide* first, which can take a few seconds.
 - Only one camera at a time: the loopback device is fixed at `/dev/video42`.

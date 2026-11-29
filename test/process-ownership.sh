@@ -40,8 +40,11 @@ UDP_PORT=8554
 FFMPEG_PID_FILE="$WORK/ffmpeg.pid"
 STATE="$WORK/state"
 LOCK="$WORK/lock"
+# shellcheck disable=SC2034  # RUNTIME_DIR, LOG and CAM are read by the sourced helper
 RUNTIME_DIR="$WORK"
+# shellcheck disable=SC2034
 LOG="$WORK/log"
+# shellcheck disable=SC2034
 CAM="http://127.0.0.1:1"
 api() { :; }   # no camera traffic in the test
 

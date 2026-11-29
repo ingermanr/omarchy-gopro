@@ -68,6 +68,21 @@ json() { curl -fsS -m 10 "$CAM$1"; }
 # mode keeps them off stderr without a "/dev/null" redirect the scanner would
 # read as a download target.
 webcam_status() { curl -fs -m 5 "$CAM/gopro/webcam/status" | tr -dc '0-9:' | cut -d: -f2; }
+# Resolution the loopback device is actually delivering, as the API's code
+# (12/7/4). ffmpeg sets the format from the first frame it decodes, so this is
+# what apps receive, which is not always what was requested: HERO12 answers 200
+# to res=7 and keeps streaming 1080p.
+device_res_code() {
+  local wh
+  wh=$( { v4l2-ctl -d "$DEVICE" --get-fmt-video 2>/dev/null || true; } \
+    | sed -n 's|.*Width/Height *: *\([0-9][0-9]*\)/\([0-9][0-9]*\).*|\1x\2|p')
+  case "$wh" in
+    1920x1080) echo 12 ;;
+    1280x720) echo 7 ;;
+    854x480) echo 4 ;;
+  esac
+}
+res_label() { case "$1" in 12) echo 1080p ;; 7) echo 720p ;; 4) echo 480p ;; *) echo "unknown" ;; esac; }
 # Start time (clock ticks since boot, /proc/<pid>/stat field 22) of a live, non-zombie
 # process. A PID plus its start time names one process for the whole boot: a process that
 # later reuses the PID has a later start time, whatever its executable and arguments.
@@ -282,9 +297,10 @@ start_detached() {
 # The camera rejects lens/resolution changes while streaming, so briefly restart its
 # stream with the new parameters. ffmpeg and /dev/video42 stay open, so apps keep the source.
 change_stream() {
-  local key=$1 value=$2
+  local key=$1 value=$2 previous
   lock_session
   webcam_running && [[ -f $STATE ]] || { echo "Webcam is not running. Use: $(basename "$0") start" >&2; exit 1; }
+  previous=$(start_path | grep -oE "[?&]${key}=[0-9]+" | cut -d= -f2)
 
   # 1. Record the requested change in the state file.
   sed -i -E "s/([?&]${key}=)[0-9]+/\1${value}/" "$STATE"
@@ -321,7 +337,31 @@ change_stream() {
   fi
 
   # 4. Start the stream with the final parameters.
-  camera_stream_start
+  if ! camera_stream_start; then
+    # A rejected change must not leave the webcam down and the state file
+    # describing a stream that does not exist: put the old value back and
+    # bring the previous stream up again.
+    sed -i -E "s/([?&]${key}=)[0-9]+/\1${previous}/" "$STATE"
+    camera_stream_start || true
+    echo "The camera rejected the ${key} change; kept the previous value." >&2
+    return 1
+  fi
+
+  # 5. The camera can accept a resolution it cannot deliver. Trust the device,
+  #    not the reply, and keep the state file honest.
+  if [[ $key == res ]]; then
+    local actual=""
+    for _ in $(seq 6); do
+      actual=$(device_res_code)
+      [[ -n $actual ]] && break
+      sleep 0.5
+    done
+    if [[ -n $actual && $actual != "$value" ]]; then
+      sed -i -E "s/([?&]res=)[0-9]+/\1${actual}/" "$STATE"
+      echo "The camera ignored the requested $(res_label "$value") and kept $(res_label "$actual")." >&2
+      return 1
+    fi
+  fi
 }
 
 require_webcam_off() {
@@ -367,8 +407,14 @@ status_json() {
   find_camera
   local running=false res="" fov=""
   webcam_running && running=true
+  # Prefer the format the loopback actually delivers; the camera may accept a
+  # resolution it cannot stream. Fall back to the requested one when ffmpeg has
+  # not configured the device yet.
+  if [[ $running == true ]]; then
+    res=$(device_res_code)
+  fi
   if [[ -f $STATE ]]; then
-    res=$(start_path | grep -oE 'res=[0-9]+' | cut -d= -f2)
+    [[ -n $res ]] || res=$(start_path | grep -oE 'res=[0-9]+' | cut -d= -f2)
     fov=$(start_path | grep -oE 'fov=[0-9]+' | cut -d= -f2)
   fi
   local state

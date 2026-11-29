@@ -117,14 +117,30 @@ number suggests — confirmed by comparing `VmSize` with and without the option 
 listening socket. The option is gone: the default (28672 packets, 5.4 MB) is enough,
 because the ring only absorbs jitter and adds no latency while ffmpeg keeps up.
 
+## The camera can accept a change it cannot deliver
+
+HERO12 answers 200 to `/gopro/webcam/start?res=7` and keeps streaming 1920x1080,
+and answers 400 to `res=4`. The panel used to report the value it had requested,
+so it showed 720p while the loopback device delivered 1080p, and a rejected
+change left the webcam down with the state file describing a stream that did not
+exist.
+
+`status --json` now reads the format the loopback device is actually delivering
+(`v4l2-ctl --get-fmt-video`) and only falls back to the request when ffmpeg has
+not configured the device yet. `change_stream` compares the delivered size with
+the requested one, reverts the state file, and brings the previous stream back
+when the camera rejects the change. `test/status.sh` covers the device, the
+fallback and the no-stream cases.
+
 ## Running the test
 
 ```bash
 ./test/process-ownership.sh
 ./test/download.sh
+./test/status.sh
 ```
 
-Both load the plugin's shell functions without running the CLI dispatch and redirect their
+All three load the plugin's shell functions without running the CLI dispatch and redirect their
 paths to a temporary directory.
 
 `process-ownership.sh` uses real ffmpeg processes as stand-ins for "our stream", "a foreign

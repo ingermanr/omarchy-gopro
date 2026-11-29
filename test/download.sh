@@ -18,6 +18,7 @@ sed -n '1,/^cmd=\${1:-start}/p' "$ROOT/bin/gopro-webcam" | sed '$d' > "$WORK/lib
 # shellcheck disable=SC1090
 source "$WORK/lib.sh"
 set +e   # lib.sh enables errexit; assertions must keep running after a failure
+# shellcheck disable=SC2034  # read by the sourced helper
 CAM="http://127.0.0.1:1"
 NAME=GX010001.MP4
 media_paths() { echo "100GOPRO/$NAME"; }
