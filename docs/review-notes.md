@@ -132,6 +132,29 @@ the requested one, reverts the state file, and brings the previous stream back
 when the camera rejects the change. `test/status.sh` covers the device, the
 fallback and the no-stream cases.
 
+## Updating while the webcam is running
+
+Versions before `1b7e065` recorded no PID file. A stock update fast-forwards the plugin
+while the old `ffmpeg` keeps running, detached from the shell that started it. The new
+helper had no handle to that process, so `stop` sent the camera stop, removed the state
+file, reported success, and left the orphan holding `/dev/video42` and UDP 8554. The next
+`start` then failed with "Device or resource busy", and `lens`/`res` refused to run.
+
+`adopt_untracked_stream()` recovers that one handle, and only under conditions that make
+it the stream rather than a lookalike:
+
+- there is no PID file and `$STATE` still claims a stream;
+- the candidate runs as `ffmpeg`, belongs to the current user, and has the stream's UDP
+  URL and device on its command line;
+- the candidate actually holds `$DEVICE` open, so a command line that merely mentions the
+  strings (a recording, an editor, a wrapper) is not enough.
+
+The recovered PID is recorded with its start time, and the normal pidfd path does the
+signalling. This is a migration, not a return to searching the process table: it exists
+because the older version left no handle, and it never runs once a PID file exists.
+`test/process-ownership.sh` covers both sides — a lookalike without the device open is not
+adopted, and a real orphan is recovered and stopped.
+
 ## Running the test
 
 ```bash
@@ -145,8 +168,10 @@ paths to a temporary directory.
 
 `process-ownership.sh` uses real ffmpeg processes as stand-ins for "our stream", "a foreign
 ffmpeg that matches the old pattern", and "a recycled PID", including one with the stream's
-exact arguments, and checks that `stop` waits for a session holding the lock. Twelve
-assertions; exits 77 when ffmpeg is not installed.
+exact arguments, and checks that `stop` waits for a session holding the lock. It also covers
+the update path: a lookalike that only mentions the device is not adopted, and a stream left
+by an older version is recovered and stopped. Fifteen assertions; exits 77 when ffmpeg is not
+installed.
 
 `download.sh` stubs the camera and changes the destination during the download: an existing
 file, a directory and a symlink to a directory must all fail without leaving anything behind.

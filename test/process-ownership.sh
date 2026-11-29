@@ -117,6 +117,35 @@ sleep 0.3
 alive "$r" && ok "a bare PID with identical arguments is not signalled" \
            || bad "a bare PID with identical arguments was signalled"
 
+# Updating while streaming: versions before 1b7e065 left no PID file. The new helper must
+# recover that stream instead of reporting success and leaving the device busy.
+legacy() {
+  ffmpeg -nostdin -loglevel quiet -re -f lavfi -i testsrc=size=16x16:rate=1 -t 300 \
+    -metadata comment="udp://@:${UDP_PORT}" -metadata title="$DEVICE" \
+    -f matroska "$DEVICE" >/dev/null 2>&1 </dev/null &
+  echo $!
+}
+
+# A command line that mentions the device is not ownership: the device must be open.
+o2=$(own); pids="$pids $o2"; sleep 1
+printf 'start\n%s\n' 99999 > "$STATE"
+rm -f "$FFMPEG_PID_FILE"
+stop_stream
+sleep 0.3
+alive "$o2" && ok "a matching command line without the device open is not adopted" \
+            || bad "a process that only mentions the device was adopted"
+
+# The real orphan: holds $DEVICE open and reads the stream's port.
+l=$(legacy); pids="$pids $l"; sleep 1.5
+printf 'start\n%s\n' 99999 > "$STATE"
+rm -f "$FFMPEG_PID_FILE"
+stop_stream
+sleep 0.3
+alive "$l" && bad "the stream left by an older version was not recovered" \
+           || ok "the stream left by an older version is recovered and stopped"
+[[ -e $FFMPEG_PID_FILE ]] && bad "the adopted PID file survived" \
+                          || ok "the adopted PID file is removed after stopping"
+
 # Session transitions are serialized: "stop" waits while another session holds the lock,
 # so it cannot remove tracking that session is writing.
 printf 'start\n%s\n' 99999 > "$STATE"

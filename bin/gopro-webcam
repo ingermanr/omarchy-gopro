@@ -139,12 +139,44 @@ camera_stream_start() {
   return 1
 }
 
+# Versions before 1b7e065 did not record the stream's PID. Updating the plugin while the
+# webcam runs therefore leaves an ffmpeg this version cannot address: stop would report
+# success while the orphan kept the loopback device busy, so the next start failed.
+# Recover that one handle from the resources the stream owns: the process must hold
+# $DEVICE open, read the stream's UDP port, run as ffmpeg, belong to this user, and the
+# plugin must still claim a stream in $STATE. A command line that merely mentions those
+# strings is not enough, and without a claim nothing is adopted. This is a one-time
+# migration, not a process-table search: once adopted, the normal pidfd path applies.
+adopt_untracked_stream() {
+  [[ -f $FFMPEG_PID_FILE || ! -f $STATE ]] && return 0
+  local pid fd cmd
+  for pid in /proc/[0-9]*; do
+    pid=${pid#/proc/}
+    [[ $pid != "$$" ]] || continue
+    [[ $(stat -c %u "/proc/$pid" 2>/dev/null) == "$(id -u)" ]] || continue
+    [[ $(readlink -f "/proc/$pid/exe" 2>/dev/null) == */ffmpeg ]] || continue
+    cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) || continue
+    [[ $cmd == *"udp://@:${UDP_PORT}"* && $cmd == *"$DEVICE"* ]] || continue
+    for fd in "/proc/$pid/fd/"*; do
+      [[ $(readlink "$fd" 2>/dev/null) == "$DEVICE" ]] || continue
+      record_stream "$pid"
+      if [[ -n $(ffmpeg_pid) ]]; then
+        echo "Recovered the stream left by an older plugin version (PID $pid)." >&2
+        return 0
+      fi
+      rm -f "$FFMPEG_PID_FILE"   # it exited between the check and the record
+      continue 2
+    done
+  done
+}
+
 # Stop the recorded ffmpeg through a pidfd: the process is pinned by the descriptor, and
 # its start time is verified after opening it, so the signals cannot reach a process that
 # reused the PID, not even between the check and the signal. ffmpeg can block on the UDP
 # read once the camera stops sending, ignoring SIGTERM, hence the SIGKILL fallback.
 stop_stream() {
   local pid="" start=""
+  adopt_untracked_stream
   { read -r pid start < "$FFMPEG_PID_FILE"; } 2>/dev/null || true
   if [[ $pid =~ ^[0-9]+$ && $start =~ ^[0-9]+$ ]]; then
     python3 -I -c '
@@ -299,6 +331,9 @@ start_detached() {
 change_stream() {
   local key=$1 value=$2 previous
   lock_session
+  # An update during an active stream leaves a stream this version did not record; adopt
+  # it so lens and resolution changes keep working without a restart.
+  adopt_untracked_stream
   webcam_running && [[ -f $STATE ]] || { echo "Webcam is not running. Use: $(basename "$0") start" >&2; exit 1; }
   previous=$(start_path | grep -oE "[?&]${key}=[0-9]+" | cut -d= -f2)
 
