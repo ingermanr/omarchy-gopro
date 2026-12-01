@@ -155,15 +155,41 @@ because the older version left no handle, and it never runs once a PID file exis
 `test/process-ownership.sh` covers both sides — a lookalike without the device open is not
 adopted, and a real orphan is recovered and stopped.
 
+## Camera replies are size-capped
+
+Every status poll fetched `/gopro/camera/state` with only a time limit and stored the
+whole body in a shell variable before parsing it. Anything answering on the camera's USB
+network address could stream an endless body for ten seconds on every poll and exhaust
+user memory.
+
+All camera requests now go through `fetch()`, which caps the reply before it is buffered:
+
+- `--max-filesize` rejects a body whose declared `Content-Length` is too large, before
+  any of it is read;
+- `head -c` bounds a body sent without a length, which `--max-filesize` cannot see in
+  advance;
+- a reply over the cap is a failure, never truncated JSON handed to the parser. The length
+  is measured with a sentinel appended inside the command substitution, so a final newline
+  cannot be stripped and hide the one byte over the cap. This check matters on curl versions
+  that only enforce `--max-filesize` against a declared `Content-Length`.
+
+The cap is 64 KiB for control and state replies, which are a few hundred bytes (and
+`status_json` passes the state to python as one argument, limited to 128 KiB), and
+16 MiB for the media list, which grows with the number of files on the SD card.
+`test/camera-replies.sh` runs `curl` against a local fake camera that sends 64 MiB both
+with and without a `Content-Length`, plus replies of exactly the cap and one byte over
+it, the latter also with curl's own size check removed.
+
 ## Running the test
 
 ```bash
 ./test/process-ownership.sh
 ./test/download.sh
 ./test/status.sh
+./test/camera-replies.sh
 ```
 
-All three load the plugin's shell functions without running the CLI dispatch and redirect their
+All four load the plugin's shell functions without running the CLI dispatch and redirect their
 paths to a temporary directory.
 
 `process-ownership.sh` uses real ffmpeg processes as stand-ins for "our stream", "a foreign

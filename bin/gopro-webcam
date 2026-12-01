@@ -61,13 +61,40 @@ find_camera() {
 # Capture instead of redirecting to /dev/null: the marketplace scanner reads
 # "curl ... >/dev/null" as a download whose target is later executed, because a
 # later segment containing "/dev/null" (every "2>/dev/null") looks like a sink.
+#
+# Every camera reply is capped before it is buffered or parsed: a peer on the camera's
+# USB network could otherwise stream an endless body within the timeout on every
+# status poll. --max-filesize rejects a declared oversized body up front; head -c
+# bounds a body sent without a Content-Length, and the length check turns an
+# oversized reply into a failure instead of truncated JSON.
+# 64 KiB also stays below the 128 KiB Linux limit on a single argument, which
+# status_json uses to hand the state reply to python.
+REPLY_MAX=$((64 * 1024))
+# The media list grows with the number of files on the SD card (~100 bytes each).
+MEDIA_LIST_MAX=$((16 * 1024 * 1024))
+# fetch <timeout> <max bytes> <path> [curl options]: print the camera's reply to <path>,
+# or fail when it is larger than <max bytes>.
+fetch() {
+  local timeout=$1 max=$2 path=$3 body
+  shift 3
+  # The trailing "x" keeps command substitution from stripping a final newline, which
+  # would hide the one byte that makes a reply oversized.
+  body=$(curl -fsS -m "$timeout" --max-filesize "$max" "$@" "$CAM$path" | head -c $((max + 1)) && printf x) || return
+  body=${body%x}
+  if (( $(printf %s "$body" | wc -c) > max )); then
+    echo "Camera reply to $path exceeds $max bytes." >&2
+    return 1
+  fi
+  printf '%s\n' "$body"
+}
 # shellcheck disable=SC2034  # the body is discarded on purpose
-api() { local body; body=$(curl -fsS -m 5 "$CAM$1"); }
-json() { curl -fsS -m 10 "$CAM$1"; }
-# -s (not -sS): failures here are expected while the camera is idle, and silent
-# mode keeps them off stderr without a "/dev/null" redirect the scanner would
-# read as a download target.
-webcam_status() { curl -fs -m 5 "$CAM/gopro/webcam/status" | tr -dc '0-9:' | cut -d: -f2; }
+api() { local body; body=$(fetch 5 "$REPLY_MAX" "$1"); }
+json() { fetch 10 "${2:-$REPLY_MAX}" "$1"; }
+# --no-show-error: failures here are expected while the camera is idle, and keeping
+# them off stderr avoids a "/dev/null" redirect the scanner would read as a download target.
+webcam_status() {
+  fetch 5 "$REPLY_MAX" /gopro/webcam/status --no-show-error | tr -dc '0-9:' | cut -d: -f2
+}
 # Resolution the loopback device is actually delivering, as the API's code
 # (12/7/4). ffmpeg sets the format from the first frame it decodes, so this is
 # what apps receive, which is not always what was requested: HERO12 answers 200
@@ -475,7 +502,7 @@ print(json.dumps({
 
 # Print "<folder>/<file>" for every file on the SD card, oldest first.
 media_paths() {
-  json /gopro/media/list | python3 -c '
+  json /gopro/media/list "$MEDIA_LIST_MAX" | python3 -c '
 import json, sys
 for d in json.load(sys.stdin).get("media", []):
     for f in d["fs"]:
