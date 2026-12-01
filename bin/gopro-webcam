@@ -58,10 +58,6 @@ find_camera() {
   CAM="http://${CAM_IP}:8080"
 }
 
-# Capture instead of redirecting to /dev/null: the marketplace scanner reads
-# "curl ... >/dev/null" as a download whose target is later executed, because a
-# later segment containing "/dev/null" (every "2>/dev/null") looks like a sink.
-#
 # Every camera reply is capped before it is buffered or parsed: a peer on the camera's
 # USB network could otherwise stream an endless body within the timeout on every
 # status poll. --max-filesize rejects a declared oversized body up front; head -c
@@ -77,9 +73,16 @@ MEDIA_LIST_MAX=$((16 * 1024 * 1024))
 fetch() {
   local timeout=$1 max=$2 path=$3 body
   shift 3
-  # The trailing "x" keeps command substitution from stripping a final newline, which
-  # would hide the one byte that makes a reply oversized.
-  body=$(curl -fsS -m "$timeout" --max-filesize "$max" "$@" "$CAM$path" | head -c $((max + 1)) && printf x) || return
+  # curl's own status is checked through PIPESTATUS, so a failed request fails fetch
+  # whether or not the caller enabled pipefail. The trailing "x" keeps command
+  # substitution from stripping a final newline, which would hide the one byte that
+  # makes a reply oversized.
+  body=$(
+    curl -fsS -m "$timeout" --max-filesize "$max" "$@" "$CAM$path" | head -c $((max + 1))
+    rc=("${PIPESTATUS[@]}")
+    (( rc[0] == 0 && rc[1] == 0 )) || exit "$(( rc[0] ? rc[0] : rc[1] ))"
+    printf x
+  ) || return
   body=${body%x}
   if (( $(printf %s "$body" | wc -c) > max )); then
     echo "Camera reply to $path exceeds $max bytes." >&2
@@ -87,6 +90,9 @@ fetch() {
   fi
   printf '%s\n' "$body"
 }
+# Capture instead of redirecting to /dev/null: the marketplace scanner reads
+# "curl ... >/dev/null" as a download whose target is later executed, because a
+# later segment containing "/dev/null" (every "2>/dev/null") looks like a sink.
 # shellcheck disable=SC2034  # the body is discarded on purpose
 api() { local body; body=$(fetch 5 "$REPLY_MAX" "$1"); }
 json() { fetch 10 "${2:-$REPLY_MAX}" "$1"; }

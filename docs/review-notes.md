@@ -172,13 +172,16 @@ All camera requests now go through `fetch()`, which caps the reply before it is 
   is measured with a sentinel appended inside the command substitution, so a final newline
   cannot be stripped and hide the one byte over the cap. This check matters on curl versions
   that only enforce `--max-filesize` against a declared `Content-Length`.
+- `curl`'s exit status is read from `PIPESTATUS`, so a failed request fails `fetch()`
+  on its own instead of relying on the script's `pipefail`.
 
 The cap is 64 KiB for control and state replies, which are a few hundred bytes (and
 `status_json` passes the state to python as one argument, limited to 128 KiB), and
 16 MiB for the media list, which grows with the number of files on the SD card.
 `test/camera-replies.sh` runs `curl` against a local fake camera that sends 64 MiB both
 with and without a `Content-Length`, plus replies of exactly the cap and one byte over
-it, the latter also with curl's own size check removed.
+it, the latter also with curl's own size check removed, and an unreachable camera
+with `pipefail` turned off.
 
 ## Running the test
 

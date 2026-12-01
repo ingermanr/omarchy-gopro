@@ -107,12 +107,30 @@ json /gopro/camera/state >/dev/null 2>&1 \
   || ok "json rejects a reply one byte over the cap ending in a newline"
 # Older curl only enforces --max-filesize against a declared Content-Length, so fetch's
 # own length check must catch the same reply on its own.
-curl() { local a=(); for x in "$@"; do [[ $x == --max-filesize ]] && { skip=1; continue; }
-  [[ ${skip:-} ]] && { skip=; continue; }; a+=("$x"); done; command curl "${a[@]}"; }
+curl() {
+  local args=() arg skip=""
+  for arg in "$@"; do
+    if [[ -n $skip ]]; then skip=""; continue; fi
+    if [[ $arg == --max-filesize ]]; then skip=1; continue; fi
+    args+=("$arg")
+  done
+  command curl "${args[@]}"
+}
 json /gopro/camera/state >/dev/null 2>&1 \
   && bad "json accepted a reply one byte over the cap without curl's size check" \
   || ok "json rejects a reply one byte over the cap without curl's size check"
 unset -f curl
+
+# A failed request must fail fetch() on its own, not only because the plugin happens to
+# enable pipefail.
+echo small > "$WORK/mode"
+( set +o pipefail; CAM="http://127.0.0.1:1"; json /gopro/camera/state ) >/dev/null 2>&1 \
+  && bad "json reports success for an unreachable camera without pipefail" \
+  || ok "json fails for an unreachable camera without pipefail"
+# shellcheck disable=SC2034  # read by the sourced helper
+( set +o pipefail; CAM="http://127.0.0.1:1"; api /gopro/camera/keep_alive ) >/dev/null 2>&1 \
+  && bad "api reports success for an unreachable camera without pipefail" \
+  || ok "api fails for an unreachable camera without pipefail"
 
 for mode in big-length big-chunked; do
   echo "$mode" > "$WORK/mode"
