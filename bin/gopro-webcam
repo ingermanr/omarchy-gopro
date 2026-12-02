@@ -68,6 +68,10 @@ find_camera() {
 REPLY_MAX=$((64 * 1024))
 # The media list grows with the number of files on the SD card (~100 bytes each).
 MEDIA_LIST_MAX=$((16 * 1024 * 1024))
+# A video download has no total deadline, because large files over USB legitimately take
+# minutes. It is aborted instead when it stalls: under 1 KiB/s for DOWNLOAD_STALL_SEC.
+DOWNLOAD_STALL_SEC=60
+DOWNLOAD_MIN_RATE=1024
 # fetch <timeout> <max bytes> <path> [curl options]: print the camera's reply to <path>,
 # or fail when it is larger than <max bytes>.
 fetch() {
@@ -548,8 +552,10 @@ download() {
   # if a directory, or a symlink to one, appears there meanwhile, and --no-clobber renames
   # atomically without replacing whatever is there.
   tmp=$(mktemp "$dir/.gopro-download.XXXXXX")
-  if ! curl -f --progress-bar -o "$tmp" "$CAM/videos/DCIM/$path"; then
-    rm -f "$tmp"; exit 1
+  if ! curl -f --progress-bar --connect-timeout 10 \
+      --speed-limit "$DOWNLOAD_MIN_RATE" --speed-time "$DOWNLOAD_STALL_SEC" \
+      -o "$tmp" "$CAM/videos/DCIM/$path"; then
+    rm -f "$tmp"; echo "Download failed or stalled: $file" >&2; exit 1
   fi
   id=$(stat -c %d:%i -- "$tmp")
   # Some coreutils versions exit non-zero when -n skips; the check below decides.

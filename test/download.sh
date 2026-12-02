@@ -57,6 +57,49 @@ if [[ $rc != 0 && -z $(ls -A "$WORK/elsewhere.$$") ]] && ! leftovers; then
   ok "a symlink to a directory appearing at the destination fails the download"
 else bad "a symlink to a directory at the destination was followed (rc=$rc)"; fi
 
+# Stall: a real curl against a local camera that sends part of the file and then goes
+# silent. The download must give up on its own and leave nothing behind. It runs in a
+# separate bash under `timeout`, so a download that never ends fails the test instead of
+# hanging it.
+cat > "$WORK/stall.py" <<'EOF'
+import http.server, time
+
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *a): pass
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(1 << 30))
+        self.end_headers()
+        self.wfile.write(b"v" * 4096)
+        self.wfile.flush()
+        time.sleep(3600)
+
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+s.daemon_threads = True
+print(s.server_address[1], flush=True)
+s.serve_forever()
+EOF
+coproc STALL { exec python3 -I "$WORK/stall.py"; }
+if read -r -t 10 PORT <&"${STALL[0]}"; then
+  DIR=$(mktemp -d "$WORK/dest.XXXXXX")
+  cat > "$WORK/stall.sh" <<EOF
+source "$WORK/lib.sh"
+CAM="http://127.0.0.1:$PORT"
+DOWNLOAD_STALL_SEC=2
+media_paths() { echo "100GOPRO/$NAME"; }
+download "$NAME" "$DIR"
+EOF
+  start=$SECONDS
+  timeout 30 bash "$WORK/stall.sh" >"$WORK/out" 2>&1; rc=$?
+  if [[ $rc != 0 && $rc != 124 && ! -e $DIR/$NAME ]] && ! leftovers; then
+    ok "a stalled transfer is aborted without leaving files ($((SECONDS - start))s)"
+  else bad "a stalled transfer was not aborted (rc=$rc)"; fi
+  kill "$STALL_PID" 2>/dev/null
+else
+  bad "fake stalling camera did not start"
+fi
+
 printf '\npassed=%d failed=%d\n' "$pass" "$fail"
 (( fail > 0 )) && exit 1
 exit 0

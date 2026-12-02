@@ -183,6 +183,18 @@ with and without a `Content-Length`, plus replies of exactly the cap and one byt
 it, the latter also with curl's own size check removed, and an unreachable camera
 with `pipefail` turned off.
 
+## Downloads abort when the camera stalls
+
+The video download only failed on HTTP errors. A camera that kept the connection open and
+stopped sending left `download` waiting forever, with a temporary file in the destination.
+
+A total deadline would be wrong here: a large video over USB legitimately takes minutes. The
+transfer is bounded by progress instead: `--connect-timeout 10`, and `--speed-limit`/
+`--speed-time` abort it after `DOWNLOAD_STALL_SEC` (60 s) below `DOWNLOAD_MIN_RATE`
+(1 KiB/s). The existing failure path removes the temporary file. `test/download.sh` runs a
+real `curl` against a local camera that sends 4 KiB of a 1 GiB file and goes silent, under
+an outer `timeout`, so a regression fails the test instead of hanging it.
+
 ## Running the test
 
 ```bash
