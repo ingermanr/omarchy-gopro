@@ -92,13 +92,16 @@ download "$NAME" "$DIR"
 EOF
   start=$SECONDS
   timeout 30 bash "$WORK/stall.sh" >"$WORK/out" 2>&1; rc=$?
-  if [[ $rc != 0 && $rc != 124 && ! -e $DIR/$NAME ]] && ! leftovers; then
+  # curl exits 28 when --speed-limit/--speed-time abort; any other failure must not pass.
+  if [[ $rc == 1 && ! -e $DIR/$NAME ]] && ! leftovers \
+      && grep -q "curl: (28)" "$WORK/out" \
+      && grep -qx "Download failed or stalled: $NAME" "$WORK/out"; then
     ok "a stalled transfer is aborted without leaving files ($((SECONDS - start))s)"
-  else bad "a stalled transfer was not aborted (rc=$rc)"; fi
-  kill "$STALL_PID" 2>/dev/null
+  else bad "a stalled transfer was not aborted by the stall limit (rc=$rc)"; fi
 else
   bad "fake stalling camera did not start"
 fi
+kill "$STALL_PID" 2>/dev/null
 
 printf '\npassed=%d failed=%d\n' "$pass" "$fail"
 (( fail > 0 )) && exit 1
