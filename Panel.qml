@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // GoPro webcam bar widget + popup panel. All camera work goes through the
@@ -54,8 +55,8 @@ Panel {
     return Math.max(5, Math.min(3600, n))
   }
 
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
-  readonly property color urgent: bar ? bar.urgent : Color.urgent
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
   readonly property color dim: Qt.darker(foreground, 1.4)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
@@ -169,8 +170,14 @@ Panel {
   onOpenedChanged: if (opened) refresh()
   Component.onCompleted: refresh()
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  // Panel does not lift bar geometry like BarWidget does. On a left/right bar
+  // the cross axis is the bar's width, so pin it to barSize and let the icon
+  // slot run along the bar.
+  readonly property bool vertical: bar ? bar.vertical : false
+  readonly property int barSize: bar ? bar.barSize : Style.bar.sizeHorizontal
+
+  implicitWidth: vertical ? barSize : button.implicitWidth
+  implicitHeight: vertical ? button.implicitHeight : barSize
 
   Process {
     id: statusProc
